@@ -744,9 +744,9 @@ class Bridge:
                     "props": {"Address": target, "AddressType": "public"},
                 },
             )
-            client = BleakClient(device)
+            client = BleakClient(device, disconnected_callback=self._on_ble_disconnected)
         else:
-            client = BleakClient(target)
+            client = BleakClient(target, disconnected_callback=self._on_ble_disconnected)
         try:
             await client.connect()
         except Exception as exc:
@@ -784,6 +784,56 @@ class Bridge:
             self.log("已预开麦（保持麦克风开启）")
 
     # ------------------------------------------------------- BLE 回调
+    def _on_ble_disconnected(self, _client) -> None:
+        # bleak 回调线程：BLE 断开。桥接还在运行就调度主事件循环重连（事件驱动，不轮询）。
+        if self._stop.is_set():
+            return
+        self.log("BLE 已断开，准备重连…")
+        try:
+            asyncio.run_coroutine_threadsafe(self._ble_reconnect(), self.loop)
+        except Exception as exc:
+            self.log(f"调度重连失败: {exc}")
+
+    async def _ble_reconnect(self) -> None:
+        # 关掉旧连接，指数退避重试 connect() 直到成功或桥接停止。
+        # 只在断开期间尝试；连接正常时零开销。
+        if getattr(self, '_ble_reconnecting', False):
+            return
+        self._ble_reconnecting = True
+        try:
+            try:
+                if self.client is not None:
+                    await self.client.disconnect()
+            except Exception:
+                pass
+            self.client = None
+            delay = 1.0
+            while not self._stop.is_set():
+                try:
+                    await self.connect(self.address)
+                    self.log("BLE 已重连")
+                    return
+                except Exception as exc:
+                    self.log(f"BLE 重连失败: {exc}，{delay:.0f}s 后重试")
+                    await asyncio.sleep(delay)
+                    delay = min(delay * 2, 10.0)
+        finally:
+            self._ble_reconnecting = False
+
+    async def _ble_watchdog(self) -> None:
+        # 兜底巡检：disconnected_callback 并非对所有断连方式都触发（bluetoothctl disconnect 实测不触发）。
+        # 这里低频巡检，只读 is_connected 布尔（纯内存读、无 I/O、几乎零开销）。
+        self.log("BLE 巡检已启动（5s/轮）")
+        while not self._stop.is_set():
+            await asyncio.sleep(5)
+            if self._stop.is_set():
+                return
+            client = self.client
+            if client is not None and not client.is_connected:
+                if not getattr(self, '_ble_reconnecting', False):
+                    self.log("巡检发现 BLE 断开，重连…")
+                    await self._ble_reconnect()
+
     def _on_control(self, _sender, data: bytearray) -> None:
         b = bytes(data)
         if not b:
@@ -1201,6 +1251,7 @@ class Bridge:
         threading.Thread(target=self._status_loop, daemon=True).start()
         threading.Thread(target=self._battery_loop, daemon=True).start()
         await self.connect(address)
+        asyncio.create_task(self._ble_watchdog())
         self.hid = RemoteHid(
             self._voice_down_threadsafe,
             self._voice_up_threadsafe,
