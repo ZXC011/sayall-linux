@@ -748,7 +748,11 @@ class Bridge:
         else:
             client = BleakClient(target, disconnected_callback=self._on_ble_disconnected)
         try:
-            await client.connect()
+            # 短超时：遥控器超距/休眠时 BlueZ 默认阻塞 ~30s 才失败，重连显得迟钝；
+            # 8s 足够覆盖在范围内的连接，失败得快、重试得勤，恢复更快。
+            await asyncio.wait_for(client.connect(), timeout=8)
+        except asyncio.TimeoutError:
+            raise RuntimeError("连接超时（8s）")
         except Exception as exc:
             # BlueZ 已作为 HID 连接时可能报 AlreadyConnected
             if "AlreadyConnected" in str(exc) or "already connected" in str(exc).lower():
