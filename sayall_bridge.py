@@ -34,6 +34,7 @@ import sys
 import threading
 import time
 import traceback
+from collections import deque
 from typing import Optional
 
 # ---------------------------------------------------------------- ATVV 常量
@@ -660,6 +661,13 @@ class Bridge:
         self.real_default: Optional[int] = None
         self.loop = None
         self.pending = array.array("h")  # 开流到语音软件开始录音之间的预录缓冲
+        # 音频环形缓冲：常录最近 3 秒 PCM，经 unix socket 供 daemon 取回，
+        # 用于填补 daemon 冷启动（虚拟麦克风流尚未打开）时的开头丢音。
+        self.audio_ring = deque()
+        self.audio_ring_bytes = 0
+        self.audio_ring_limit = SAMPLE_RATE * 3 * 2  # 3 秒 × 16kHz × int16 mono
+        self.audio_ring_enabled = False   # 配置项 audio_ring，默认关（GUI 有开关）
+        self._ring_server_started = False
         self.session_pcm = array.array("h")  # 本次会话音频，用于排查
         self.session_raw = bytearray()  # 本次会话原始字节，用于排查解码方式
         self.send_mic_commands = False  # 遥控器自己会开流，默认不再发 0x0C/0x0D
@@ -784,6 +792,38 @@ class Bridge:
             self.log("已预开麦（保持麦克风开启）")
 
     # ------------------------------------------------------- BLE 回调
+    async def _audio_ring_server(self) -> None:
+        # 给 daemon 提供 unix socket 取"最近 3 秒音频"：daemon 冷启动时虚拟麦克风流
+        # 尚未打开，那段窗口的语音会丢；daemon 取回环形缓冲直接送 ASR 端，补上开头。
+        # 仅在遥控器语音键按住（recording）时供给，避免键盘会话误收遥控器的房间音。
+        path = "/tmp/sayall-audio.sock"
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
+
+        async def handle(reader, writer):
+            try:
+                req = await reader.read(16)
+                data = b""
+                if req.strip() == b"GET" and self.audio_ring_enabled and self.recording and self.audio_ring:
+                    data = b"".join(self.audio_ring)
+                writer.write(len(data).to_bytes(4, "little") + data)
+                await writer.drain()
+            except Exception:
+                pass
+            finally:
+                try:
+                    writer.close()
+                except Exception:
+                    pass
+
+        try:
+            await asyncio.start_unix_server(handle, path=path)
+            self.log(f"音频缓冲 socket 就绪: {path}")
+        except Exception as exc:
+            self.log(f"音频缓冲 socket 启动失败: {exc}")
+
     def _on_control(self, _sender, data: bytearray) -> None:
         b = bytes(data)
         if not b:
@@ -836,6 +876,13 @@ class Bridge:
             if pcm:
                 frame_peak = max(abs(x) for x in pcm) / 32768
                 self.level = max(self.level * 0.6, frame_peak)
+                if self.audio_ring_enabled:
+                    # 环形缓冲取样：无论是否在录音，始终保留最近 3 秒音频
+                    chunk = pcm.tobytes()
+                    self.audio_ring.append(chunk)
+                    self.audio_ring_bytes += len(chunk)
+                    while self.audio_ring_bytes > self.audio_ring_limit and self.audio_ring:
+                        self.audio_ring_bytes -= len(self.audio_ring.popleft())
             if DEBUG and self.frame_count < 8:
                 self.log(f"原始帧[{self.frame_count}] {frame[:12].hex()}")
             self.frame_count += 1
@@ -1123,6 +1170,10 @@ class Bridge:
                     mtime = st.st_mtime
                     cfg = load_config()
                     self.button_map = cfg.get("button_map", {}) or {}
+                    self.audio_ring_enabled = bool(cfg.get("audio_ring", False))
+                    if self.audio_ring_enabled and not self._ring_server_started and self.loop:
+                        self._ring_server_started = True
+                        asyncio.run_coroutine_threadsafe(self._audio_ring_server(), self.loop)
                     gain = cfg.get("gain_db")
                     if gain is not None:
                         self.mic.gain_db = float(gain)
@@ -1201,6 +1252,10 @@ class Bridge:
         threading.Thread(target=self._status_loop, daemon=True).start()
         threading.Thread(target=self._battery_loop, daemon=True).start()
         await self.connect(address)
+        self.audio_ring_enabled = bool(load_config().get("audio_ring", False))
+        if self.audio_ring_enabled:
+            self._ring_server_started = True
+            asyncio.create_task(self._audio_ring_server())
         self.hid = RemoteHid(
             self._voice_down_threadsafe,
             self._voice_up_threadsafe,

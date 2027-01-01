@@ -1012,6 +1012,23 @@ class Window(Adw.ApplicationWindow):
         keep_row.append(keep_text)
         keep_row.append(self.preopen_row)
         card2.append(keep_row)
+
+        ring_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        ring_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        ring_text.set_hexpand(True)
+        ring_title = Gtk.Label(label="音频环形缓冲", xalign=0)
+        ring_title.add_css_class("status-title")
+        ring_sub = Gtk.Label(label="缓存最近 3 秒语音供外部取回，补全冷启动开头丢字", xalign=0)
+        ring_sub.add_css_class("status-detail")
+        ring_text.append(ring_title)
+        ring_text.append(ring_sub)
+        self.ring_row = Gtk.Switch()
+        self.ring_row.set_active(bool(self.cfg.get("audio_ring", False)))
+        self.ring_row.set_valign(Gtk.Align.CENTER)
+        self.ring_row.connect("notify::active", self.on_audio_ring_changed)
+        ring_row.append(ring_text)
+        ring_row.append(self.ring_row)
+        card2.append(ring_row)
         row.append(card2)
         outer.append(row)
 
@@ -1336,6 +1353,12 @@ class Window(Adw.ApplicationWindow):
         self.cfg["preopen_mic"] = bool(switch.get_active())
         save_config(self.cfg)
         self.toast("已更新开麦策略")
+
+    def on_audio_ring_changed(self, switch, _param) -> None:
+        self.cfg = reload_config(self.cfg)
+        self.cfg["audio_ring"] = bool(switch.get_active())
+        save_config(self.cfg)
+        self.toast("已更新音频缓冲设置")
 
     def on_restart_service(self, _btn) -> None:
         subprocess.Popen(["systemctl", "--user", "restart", SERVICE])
