@@ -668,6 +668,7 @@ class Bridge:
         self.audio_ring_limit = SAMPLE_RATE * 3 * 2  # 3 秒 × 16kHz × int16 mono
         self.audio_ring_enabled = False   # 配置项 audio_ring，默认关（GUI 有开关）
         self._ring_server_started = False
+        self._ring_lock = threading.Lock()  # 串行化 _on_audio 追加与 voice_down 清空
         self.session_pcm = array.array("h")  # 本次会话音频，用于排查
         self.session_raw = bytearray()  # 本次会话原始字节，用于排查解码方式
         self.send_mic_commands = False  # 遥控器自己会开流，默认不再发 0x0C/0x0D
@@ -879,10 +880,11 @@ class Bridge:
                 if self.audio_ring_enabled:
                     # 环形缓冲取样：无论是否在录音，始终保留最近 3 秒音频
                     chunk = pcm.tobytes()
-                    self.audio_ring.append(chunk)
-                    self.audio_ring_bytes += len(chunk)
-                    while self.audio_ring_bytes > self.audio_ring_limit and self.audio_ring:
-                        self.audio_ring_bytes -= len(self.audio_ring.popleft())
+                    with self._ring_lock:
+                        self.audio_ring.append(chunk)
+                        self.audio_ring_bytes += len(chunk)
+                        while self.audio_ring_bytes > self.audio_ring_limit and self.audio_ring:
+                            self.audio_ring_bytes -= len(self.audio_ring.popleft())
             if DEBUG and self.frame_count < 8:
                 self.log(f"原始帧[{self.frame_count}] {frame[:12].hex()}")
             self.frame_count += 1
@@ -934,6 +936,10 @@ class Bridge:
             if self.recording:
                 return
             self.recording = True
+            # 清空环形缓冲：只保留按键之后的音频，避免上一句尾巴被取回污染本句
+            with self._ring_lock:
+                self.audio_ring.clear()
+                self.audio_ring_bytes = 0
             saved = get_default_source_id()
             if saved is None or saved == self.mic.node_id:
                 saved = self.real_default
