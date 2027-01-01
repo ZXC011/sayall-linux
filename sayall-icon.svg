@@ -4,14 +4,32 @@
       <stop offset="0" stop-color="#2f7cf6"/>
       <stop offset="1" stop-color="#7c4dff"/>
     </linearGradient>
-    <linearGradient id="mic" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#e6ecff"/>
+    <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4f5f8"/>
+      <stop offset="0.5" stop-color="#dcdfe6"/>
+      <stop offset="1" stop-color="#b9bec9"/>
     </linearGradient>
   </defs>
+  <!-- 背景：蓝紫渐变圆角方块 -->
   <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
-  <rect x="50" y="26" width="28" height="50" rx="14" fill="url(#mic)"/>
-  <path d="M36 60a28 28 0 0 0 56 0" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round"/>
-  <path d="M64 88v16" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round"/>
-  <path d="M48 104h32" fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round"/>
+  <!-- 两侧声波：点明语音输入 -->
+  <g fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round">
+    <path d="M92 32 Q 99 41 92 50" opacity="0.9"/>
+    <path d="M99 25 Q 110 41 99 57" opacity="0.5"/>
+    <path d="M36 32 Q 29 41 36 50" opacity="0.9"/>
+    <path d="M29 25 Q 18 41 29 57" opacity="0.5"/>
+  </g>
+  <!-- 遥控器机身：银色（与真机一致观感，原创几何） -->
+  <rect x="42" y="14" width="44" height="100" rx="22" fill="url(#silver)"/>
+  <!-- 顶部两粒按键（电源/语音，抽象化） -->
+  <circle cx="53" cy="33" r="3.5" fill="#3c4048"/>
+  <circle cx="75" cy="33" r="3.5" fill="#3c4048"/>
+  <!-- 方向键盘：同心圆（视觉主角） -->
+  <circle cx="64" cy="61" r="16" fill="none" stroke="#3c4048" stroke-width="7"/>
+  <circle cx="64" cy="61" r="7" fill="#3c4048"/>
+  <!-- 下方功能键阵（抽象为 2x2 圆点） -->
+  <circle cx="53" cy="87" r="3.5" fill="#3c4048"/>
+  <circle cx="75" cy="87" r="3.5" fill="#3c4048"/>
+  <circle cx="53" cy="99" r="3.5" fill="#3c4048"/>
+  <circle cx="75" cy="99" r="3.5" fill="#3c4048"/>
 </svg>
