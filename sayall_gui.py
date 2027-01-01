@@ -1091,13 +1091,15 @@ class Window(Adw.ApplicationWindow):
         self.cmd_start_row = Gtk.Entry()
         self.cmd_start_row.set_placeholder_text("启动命令")
         self.cmd_start_row.set_text(self.cfg.get("voice_start_command") or "")
-        self.cmd_start_row.connect("activate", self.on_custom_commands)
         self.cmd_stop_row = Gtk.Entry()
         self.cmd_stop_row.set_placeholder_text("停止命令")
         self.cmd_stop_row.set_text(self.cfg.get("voice_stop_command") or "")
-        self.cmd_stop_row.connect("activate", self.on_custom_commands)
+        self.cmd_save_btn = Gtk.Button(label="保存命令")
+        self.cmd_save_btn.set_halign(Gtk.Align.START)
+        self.cmd_save_btn.connect("clicked", self.on_custom_commands)
         card3.append(self.cmd_start_row)
         card3.append(self.cmd_stop_row)
+        card3.append(self.cmd_save_btn)
         outer.append(card3)
 
         # 服务
@@ -1323,6 +1325,7 @@ class Window(Adw.ApplicationWindow):
         self.hotkey_row.set_visible(engine == "vokie")
         self.cmd_start_row.set_visible(engine == "custom")
         self.cmd_stop_row.set_visible(engine == "custom")
+        self.cmd_save_btn.set_visible(engine == "custom")
 
     def on_custom_commands(self, _widget) -> None:
         self.cfg = reload_config(self.cfg)
